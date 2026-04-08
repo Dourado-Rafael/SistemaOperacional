@@ -1,7 +1,95 @@
 const fetch = require('node-fetch');
 const cheerio = require('cheerio');
 
-async function fetchAndRewrite(url) {
+function resolveUrl(relativeUrl, baseUrl) {
+  try {
+    return new URL(relativeUrl, baseUrl).href;
+  } catch (e) {
+    return relativeUrl;
+  }
+}
+
+function rewriteUrls(html, baseUrl, backendUrl) {
+  const $ = cheerio.load(html);
+  const baseObj = new URL(baseUrl);
+  const proxyPrefix = `${backendUrl}/proxy?url=`;
+
+  $('script').remove();
+  
+  $('noscript').each((i, el) => {
+    const content = $(el).html();
+    if (content) {
+      $(el).replaceWith(content);
+    }
+  });
+
+  $('a[href]').each((i, el) => {
+    const href = $(el).attr('href');
+    if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
+      const absoluteUrl = resolveUrl(href, baseUrl);
+      $(el).attr('href', proxyPrefix + encodeURIComponent(absoluteUrl));
+    }
+  });
+
+  $('form').each((i, el) => {
+    const action = $(el).attr('action') || '';
+    const absoluteUrl = resolveUrl(action, baseUrl);
+    
+    $(el).attr('action', `${backendUrl}/proxy`);
+    $(el).attr('method', 'GET');
+    $(el).prepend(`<input type="hidden" name="url" value="${absoluteUrl}">`);
+  });
+
+  $('img[src]').each((i, el) => {
+    const src = $(el).attr('src');
+    if (src && !src.startsWith('data:')) {
+      const absoluteUrl = resolveUrl(src, baseUrl);
+      $(el).attr('src', proxyPrefix + encodeURIComponent(absoluteUrl));
+    }
+  });
+
+  $('link[rel="stylesheet"]').each((i, el) => {
+    const href = $(el).attr('href');
+    if (href) {
+      const absoluteUrl = resolveUrl(href, baseUrl);
+      $(el).attr('href', proxyPrefix + encodeURIComponent(absoluteUrl));
+    }
+  });
+
+  $('style').each((i, el) => {
+    const style = $(el).html();
+    if (style) {
+      const newStyle = style.replace(/url\(['"]?([^'")\s]+)['"]?\)/g, (match, url) => {
+        const absoluteUrl = resolveUrl(url, baseUrl);
+        return `url(${proxyPrefix}${encodeURIComponent(absoluteUrl)})`;
+      });
+      $(el).html(newStyle);
+    }
+  });
+
+  $('[style*="url("]').each((i, el) => {
+    const style = $(el).attr('style');
+    if (style) {
+      const newStyle = style.replace(/url\(['"]?([^'")\s]+)['"]?\)/g, (match, url) => {
+        const absoluteUrl = resolveUrl(url, baseUrl);
+        return `url(${proxyPrefix}${encodeURIComponent(absoluteUrl)})`;
+      });
+      $(el).attr('style', newStyle);
+    }
+  });
+
+  if ($('base').length === 0) {
+    $('head').prepend(`<base href="${baseObj.origin}">`);
+  }
+
+  return $.html();
+}
+
+async function fetchAndRewrite(url, backendUrl = 'http://localhost:3000', redirectCount = 0) {
+  if (redirectCount > 10) {
+    throw new Error('Too many redirects');
+  }
+
   const response = await fetch(url, {
     headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -10,24 +98,33 @@ async function fetchAndRewrite(url) {
       'Accept-Encoding': 'gzip, deflate, br',
       'Connection': 'keep-alive',
       'Upgrade-Insecure-Requests': '1'
-    }
+    },
+    redirect: 'manual'
   });
+
+  if (response.status >= 300 && response.status < 400) {
+    const location = response.headers.get('location');
+    if (location) {
+      const redirectUrl = resolveUrl(location, url);
+      console.log(`[Proxy] Redirect ${response.status} -> ${redirectUrl}`);
+      return fetchAndRewrite(redirectUrl, backendUrl, redirectCount + 1);
+    }
+  }
 
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}: ${response.statusText}`);
   }
 
-  let html = await response.text();
+  const contentType = response.headers.get('content-type') || '';
 
-  const $ = cheerio.load(html);
-
-  const urlObj = new URL(url);
-  
-  if ($('base').length === 0) {
-    $('head').prepend(`<base href="${urlObj.origin}">`);
+  if (contentType.includes('text/html')) {
+    let html = await response.text();
+    html = rewriteUrls(html, url, backendUrl);
+    return { content: html, contentType: 'text/html' };
   }
 
-  return $.html();
+  const buffer = await response.buffer();
+  return { content: buffer, contentType };
 }
 
 module.exports = { fetchAndRewrite };

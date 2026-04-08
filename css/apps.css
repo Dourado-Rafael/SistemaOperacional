@@ -377,3 +377,44 @@
 .browser-error-actions button:last-child:hover {
   background: var(--bg-secondary);
 }
+
+.browser-offline {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--bg-primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text-primary);
+  padding: 20px;
+  text-align: center;
+}
+
+.browser-offline p {
+  margin: 5px 0;
+  color: var(--text-secondary);
+}
+
+.browser-offline p:first-child {
+  font-size: 18px;
+  color: var(--text-primary);
+}
+
+.browser-offline-instructions {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 15px 20px;
+  margin: 10px 0;
+}
+
+.browser-offline-instructions code {
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  color: var(--accent);
+}
