@@ -14,7 +14,23 @@ function rewriteUrls(html, baseUrl, backendUrl) {
   const baseObj = new URL(baseUrl);
   const proxyPrefix = `${backendUrl}/proxy?url=`;
 
-  $('script').remove();
+  $('script').each((i, el) => {
+    const src = $(el).attr('src') || '';
+    const content = $(el).html() || '';
+    
+    if (src.includes('google') || 
+        src.includes('analytics') || 
+        src.includes('tracking') || 
+        src.includes('ads') ||
+        src.includes('doubleclick') ||
+        content.includes('document.write') ||
+        content.includes('eval(')) {
+      $(el).remove();
+    } else if (src && !src.startsWith('http')) {
+      const absoluteUrl = resolveUrl(src, baseUrl);
+      $(el).attr('src', proxyPrefix + encodeURIComponent(absoluteUrl));
+    }
+  });
   
   $('noscript').each((i, el) => {
     const content = $(el).html();
@@ -26,8 +42,21 @@ function rewriteUrls(html, baseUrl, backendUrl) {
   $('a[href]').each((i, el) => {
     const href = $(el).attr('href');
     if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
-      const absoluteUrl = resolveUrl(href, baseUrl);
+      let absoluteUrl = resolveUrl(href, baseUrl);
+      
+      if (absoluteUrl.includes('duckduckgo.com/l/?')) {
+        try {
+          const urlObj = new URL(absoluteUrl);
+          const uddg = urlObj.searchParams.get('uddg');
+          if (uddg) {
+            absoluteUrl = decodeURIComponent(uddg);
+          }
+        } catch (e) {}
+      }
+      
       $(el).attr('href', proxyPrefix + encodeURIComponent(absoluteUrl));
+      $(el).removeAttr('target');
+      $(el).attr('rel', 'noopener noreferrer');
     }
   });
 
@@ -40,11 +69,24 @@ function rewriteUrls(html, baseUrl, backendUrl) {
     $(el).prepend(`<input type="hidden" name="url" value="${absoluteUrl}">`);
   });
 
-  $('img[src]').each((i, el) => {
+  $('img').each((i, el) => {
     const src = $(el).attr('src');
     if (src && !src.startsWith('data:')) {
       const absoluteUrl = resolveUrl(src, baseUrl);
       $(el).attr('src', proxyPrefix + encodeURIComponent(absoluteUrl));
+    }
+    
+    const srcset = $(el).attr('srcset');
+    if (srcset) {
+      const newSrcset = srcset.split(',').map(s => {
+        const parts = s.trim().split(/\s+/);
+        if (parts[0] && !parts[0].startsWith('data:')) {
+          const absoluteUrl = resolveUrl(parts[0], baseUrl);
+          parts[0] = proxyPrefix + encodeURIComponent(absoluteUrl);
+        }
+        return parts.join(' ');
+      }).join(', ');
+      $(el).attr('srcset', newSrcset);
     }
   });
 

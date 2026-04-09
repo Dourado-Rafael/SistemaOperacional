@@ -41,6 +41,7 @@ app.get('/proxy', async (req, res) => {
     const backendUrl = `${req.protocol}://${req.get('host')}`;
     const result = await proxy.fetchAndRewrite(url, backendUrl);
 
+    res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Content-Type', result.contentType);
     res.removeHeader('X-Frame-Options');
     res.removeHeader('Content-Security-Policy');
@@ -49,6 +50,14 @@ app.get('/proxy', async (req, res) => {
     res.send(result.content);
   } catch (error) {
     console.error('[Proxy] Erro:', error.message);
+    
+    const urlStr = req.query.url || '';
+    const isAsset = urlStr.match(/\.(ico|png|jpg|jpeg|gif|svg|woff2?|ttf|eot)$/i);
+    
+    if (isAsset) {
+      res.status(404).send('Asset not available');
+      return;
+    }
     
     if (error.message.includes('429') || error.message.includes('Too Many Requests')) {
       res.status(429).send(`
